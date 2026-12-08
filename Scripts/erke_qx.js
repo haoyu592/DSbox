@@ -172,7 +172,7 @@ function parseQuery(qs) {
   return out;
 }
 
-// 只取签到需要的 5 个字段；memberId 缺省或为 -1 视为无效
+// 只取签到需要的 7 个字段；memberId 缺省或为 -1 视为无效
 function pickFields(p) {
   const s = (a, b) => {
     const v = p && (p[a] !== undefined ? p[a] : p[b]);
