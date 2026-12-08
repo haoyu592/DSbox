@@ -40,7 +40,6 @@ const $ = new Env('鸿星尔克签到');
 
 // ================= 配置区 =================
 const PREFS_KEY = 'erke_Cookie'; // prefs 存储 key（抓包自动写入）
-const LEGACY_KEYS = ['erke_data']; // 旧 key，读到后自动迁移到 PREFS_KEY
 const DEBUG_KEY = 'erke_debug';  // 置 true 打印原始响应
 
 const APPID = 'wxa1f1fa3785a47c7d';
@@ -222,22 +221,7 @@ function saveAccounts(list) {
 }
 
 function loadAccounts() {
-  let text = String($.getdata(PREFS_KEY) || '').trim();
-  let needMigrate = false;
-
-  // 新 key 没数据时回退读旧 key，读到就搬到新 key
-  if (!text) {
-    for (const k of LEGACY_KEYS) {
-      const old = String($.getdata(k) || '').trim();
-      if (old) {
-        text = old;
-        needMigrate = true;
-        console.log(`从旧 key「${k}」读取账号数据，准备迁移到「${PREFS_KEY}」`);
-        break;
-      }
-    }
-  }
-
+  const text = String($.getdata(PREFS_KEY) || '').trim();
   if (DEBUG) console.log(`[读取] prefs[${PREFS_KEY}] ${text.length} 字节\n${text.slice(0, 600) || '(空)'}`);
   const list = [];
   let needCompact = false;
@@ -270,10 +254,10 @@ function loadAccounts() {
     });
   }
 
-  // 旧数据自动瘦身，避免 prefs 里堆无用字段
-  if ((needCompact || needMigrate) && list.length) {
+  // 若存量里混有旧长格式，压缩后回写
+  if (needCompact && list.length) {
     saveAccounts(list);
-    console.log(`已把 ${list.length} 个账号写入「${PREFS_KEY}」${needCompact ? '（并压缩为精简格式）' : ''}`);
+    console.log(`已把 ${list.length} 个账号压缩为精简格式`);
   }
 
   if (list.length) {
