@@ -23,7 +23,7 @@ hostname = %APPEND% hope.demogic.com
 
 ============ 使用说明 =============
 1. 配好 MITM 证书 + 上面两条规则
-2. 打开鸿星尔克小程序（进一次签到页或积分页），脚本自动提取字段存入 prefs
+2. 打开鸿星尔克小程序（进一次签到页或积分页），脚本自动提取字段存入 erke_Cookie
 3. 每天 9:00 自动签到，已签到会自动跳过
 4. 调试：prefs 里新增 erke_debug = true，可打印原始响应
 
@@ -39,7 +39,8 @@ hostname = %APPEND% hope.demogic.com
 const $ = new Env('鸿星尔克签到');
 
 // ================= 配置区 =================
-const PREFS_KEY = 'erke_data';   // prefs 存储 key（抓包自动写入）
+const PREFS_KEY = 'erke_Cookie'; // prefs 存储 key（抓包自动写入）
+const LEGACY_KEYS = ['erke_data']; // 旧 key，读到后自动迁移到 PREFS_KEY
 const DEBUG_KEY = 'erke_debug';  // 置 true 打印原始响应
 
 const APPID = 'wxa1f1fa3785a47c7d';
@@ -221,7 +222,22 @@ function saveAccounts(list) {
 }
 
 function loadAccounts() {
-  const text = String($.getdata(PREFS_KEY) || '').trim();
+  let text = String($.getdata(PREFS_KEY) || '').trim();
+  let needMigrate = false;
+
+  // 新 key 没数据时回退读旧 key，读到就搬到新 key
+  if (!text) {
+    for (const k of LEGACY_KEYS) {
+      const old = String($.getdata(k) || '').trim();
+      if (old) {
+        text = old;
+        needMigrate = true;
+        console.log(`从旧 key「${k}」读取账号数据，准备迁移到「${PREFS_KEY}」`);
+        break;
+      }
+    }
+  }
+
   if (DEBUG) console.log(`[读取] prefs[${PREFS_KEY}] ${text.length} 字节\n${text.slice(0, 600) || '(空)'}`);
   const list = [];
   let needCompact = false;
@@ -255,9 +271,9 @@ function loadAccounts() {
   }
 
   // 旧数据自动瘦身，避免 prefs 里堆无用字段
-  if (needCompact && list.length) {
+  if ((needCompact || needMigrate) && list.length) {
     saveAccounts(list);
-    console.log(`已把 ${list.length} 个账号压缩为精简格式`);
+    console.log(`已把 ${list.length} 个账号写入「${PREFS_KEY}」${needCompact ? '（并压缩为精简格式）' : ''}`);
   }
 
   if (list.length) {

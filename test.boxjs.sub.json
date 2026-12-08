@@ -60,11 +60,11 @@
           "id": "erke",
           "name": "鸿星尔克",
           "keys": [
-            "erke_data"
+            "erke_Cookie"
           ],
           "settings": [
             {
-              "id": "erke_data",
+              "id": "erke_Cookie",
               "name": "鸿星尔克数据",
               "val": "",
               "type": "text",
