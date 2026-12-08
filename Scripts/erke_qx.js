@@ -14,26 +14,6 @@ hostname = hope.demogic.com
 [task_local]
 0 9 * * * https://raw.githubusercontent.com/haoyu592/DSbox/main/Scripts/erke_qx.js, tag=鸿星尔克签到, enabled=true
 
-============ Surge 配置 =============
-[MITM]
-hostname = %APPEND% hope.demogic.com
-[Script]
-鸿星尔克Cookie = type=http-request,pattern=^https:\/\/hope\.demogic\.com\/gic-wx-app\/(get-member-asset\.json|sign\/member_sign\.json),script-path=https://raw.githubusercontent.com/haoyu592/DSbox/main/Scripts/erke_qx.js
-鸿星尔克签到 = type=cron,cronexp="0 9 * * *",script-path=https://raw.githubusercontent.com/haoyu592/DSbox/main/Scripts/erke_qx.js
-
-============ 使用说明 =============
-1. 配好 MITM 证书 + 上面两条规则
-2. 打开鸿星尔克小程序（进一次签到页或积分页），脚本自动提取字段存入 erke_Cookie
-3. 每天 9:00 自动签到，已签到会自动跳过
-4. 调试：prefs 里新增 erke_debug = true，可打印原始响应
-
-============ 账号数据格式 =============
-抓包只保留 7 个字段，旧格式（含 assetUrl/params/headers）读取时自动压缩：
-{"account_name":"账号1b7b6b","member_id":"...","enterprise_id":"...",
- "unionid":"...","openid":"...","wx_openid":"...","user_agent":""}
-- account_name 可手动改成好认的名字
-- user_agent 留空则用脚本内置 UA
-- 多账号用 @ 分隔
 */
 
 const $ = new Env('鸿星尔克签到');
