@@ -23,9 +23,17 @@ hostname = %APPEND% hope.demogic.com
 
 ============ 使用说明 =============
 1. 配好 MITM 证书 + 上面两条规则
-2. 打开鸿星尔克小程序（进一次签到页或积分页），脚本自动提取 5 个字段存入 prefs
+2. 打开鸿星尔克小程序（进一次签到页或积分页），脚本自动提取字段存入 prefs
 3. 每天 9:00 自动签到，已签到会自动跳过
 4. 调试：prefs 里新增 erke_debug = true，可打印原始响应
+
+============ 账号数据格式 =============
+抓包只保留 7 个字段，旧格式（含 assetUrl/params/headers）读取时自动压缩：
+{"account_name":"账号1b7b6b","member_id":"...","enterprise_id":"...",
+ "unionid":"...","openid":"...","wx_openid":"...","user_agent":""}
+- account_name 可手动改成好认的名字
+- user_agent 留空则用脚本内置 UA
+- 多账号用 @ 分隔
 */
 
 const $ = new Env('鸿星尔克签到');
@@ -166,20 +174,31 @@ function parseQuery(qs) {
 
 // 只取签到需要的 5 个字段；memberId 缺省或为 -1 视为无效
 function pickFields(p) {
-  const raw = p || {};
-  const memberId = String(raw.memberId || '');
-  const enterpriseId = String(raw.enterpriseId || '');
-  if (!memberId || memberId === '-1' || !enterpriseId) return null;
+  const s = (a, b) => {
+    const v = p && (p[a] !== undefined ? p[a] : p[b]);
+    return v === undefined || v === null ? '' : String(v).trim();
+  };
+  const member_id = s('member_id', 'memberId');
+  const enterprise_id = s('enterprise_id', 'enterpriseId');
+  if (!member_id || member_id === '-1' || !enterprise_id) return null;
   return {
-    memberId,
-    enterpriseId,
-    unionid: raw.unionid || '',
-    openid: raw.openid || '',
-    wxOpenid: raw.wxOpenid || raw.wx_openid || ''
+    account_name: s('account_name', 'accountName') || `账号${member_id.slice(-6)}`,
+    member_id,
+    enterprise_id,
+    unionid: s('unionid'),
+    openid: s('openid'),
+    wx_openid: s('wx_openid', 'wxOpenid'),
+    user_agent: s('user_agent', 'userAgent')
   };
 }
 
-// 兼容三种存量格式：纯 URL / 旧版 {params:{...}} / 新版扁平 5 字段
+// 判断是否为需要压缩的旧格式（含 url / params / headers / signBody 等冗余字段）
+function isLegacyEntry(entry) {
+  return !!entry && typeof entry === 'object' &&
+    !!(entry.params || entry.assetUrl || entry.signUrl || entry.signBody || entry.headers);
+}
+
+// 兼容四种存量格式：纯 URL / 旧版 {params:{...}} / 扁平驼峰 / 精简下划线
 function extractAccount(entry) {
   if (!entry) return null;
   if (typeof entry === 'string') {
@@ -187,30 +206,62 @@ function extractAccount(entry) {
     return pickFields(parseQuery(q >= 0 ? entry.slice(q + 1) : ''));
   }
   if (typeof entry !== 'object') return null;
-  if (entry.params && typeof entry.params === 'object') return pickFields(entry.params);
+  if (entry.params && typeof entry.params === 'object') {
+    // params 里没有备注名时沿用外层的
+    const merged = Object.assign({ account_name: entry.account_name }, entry.params);
+    return pickFields(merged);
+  }
   return pickFields(entry);
 }
 
+function saveAccounts(list) {
+  $.setdata(list.map((a) => JSON.stringify(a)).join('@'), PREFS_KEY);
+}
+
 function loadAccounts() {
-  const raw = $.getdata(PREFS_KEY) || '';
+  const text = String($.getdata(PREFS_KEY) || '').trim();
   const list = [];
-  if (raw) {
-    String(raw).split('@').forEach((seg) => {
+  let needCompact = false;
+
+  const push = (entry) => {
+    const acc = extractAccount(entry);
+    if (!acc || list.some((it) => it.member_id === acc.member_id)) return;
+    list.push(acc);
+    if (isLegacyEntry(entry)) needCompact = true;
+  };
+
+  // 整体是 JSON 数组
+  if (text.startsWith('[')) {
+    try {
+      const arr = JSON.parse(text);
+      if (Array.isArray(arr)) arr.forEach(push);
+    } catch (e) { /* 落到分段解析 */ }
+  }
+
+  // 单对象 / @ 分隔的多个对象或 URL
+  if (!list.length && text) {
+    text.split('@').forEach((seg) => {
       const s = seg.trim();
       if (!s) return;
-      let entry = s;
       if (s.startsWith('{')) {
-        try { entry = JSON.parse(s); } catch (e) { return; }
+        try { push(JSON.parse(s)); } catch (e) { /* 脏数据跳过 */ }
+      } else if (/^https?:\/\//.test(s)) {
+        push(s);
       }
-      const acc = extractAccount(entry);
-      if (acc && !list.some((it) => it.memberId === acc.memberId)) list.push(acc);
     });
   }
+
+  // 旧数据自动瘦身，避免 prefs 里堆无用字段
+  if (needCompact && list.length) {
+    saveAccounts(list);
+    console.log(`已把 ${list.length} 个账号压缩为精简格式`);
+  }
+
   if (list.length) {
     if (DEBUG) console.log(`prefs 读到 ${list.length} 个账号`);
     return list;
   }
-  if (ACCOUNTS.length) return ACCOUNTS.slice();
+  if (ACCOUNTS.length) return ACCOUNTS.map(pickFields).filter(Boolean);
   return [];
 }
 
@@ -237,11 +288,17 @@ function captureRequest() {
   }
 
   const list = loadAccounts();
-  const idx = list.findIndex((it) => it.memberId === acc.memberId);
-  if (idx >= 0) list[idx] = acc; else list.push(acc);
-  $.setdata(list.map((a) => JSON.stringify(a)).join('@'), PREFS_KEY);
-  $.msg($.name, '', `🎉 账号参数已保存（共 ${list.length} 个）`);
-  console.log(`已保存账号 ${acc.memberId}（5 字段）`);
+  const idx = list.findIndex((it) => it.member_id === acc.member_id);
+  if (idx >= 0) {
+    // 保留用户手动改过的备注名
+    acc.account_name = list[idx].account_name || acc.account_name;
+    list[idx] = acc;
+  } else {
+    list.push(acc);
+  }
+  saveAccounts(list);
+  $.msg($.name, '', `🎉 账号「${acc.account_name}」参数已保存（共 ${list.length} 个）`);
+  console.log(`已保存账号 ${acc.account_name} / ${acc.member_id}`);
 }
 
 // ================= 请求 =================
@@ -261,9 +318,9 @@ function encodeQuery(obj) {
     .join('&');
 }
 
-function buildHeaders(enterpriseId) {
+function buildHeaders(enterpriseId, ua) {
   return {
-    'User-Agent': UA,
+    'User-Agent': ua || UA,
     'Content-Type': 'application/json;charset=UTF-8',
     'sign': enterpriseId,
     'channelEntrance': 'wx_app',
@@ -290,10 +347,10 @@ function request(opts, method) {
 async function fetchAsset(acc) {
   const qs = encodeQuery({
     dataIconKeyList: 'D007,D021,D022',
-    memberId: acc.memberId,
-    enterpriseId: acc.enterpriseId
+    memberId: acc.member_id,
+    enterpriseId: acc.enterprise_id
   });
-  const resp = await request({ url: `${API_HOST}${ASSET_PATH}?${qs}`, headers: { 'User-Agent': UA } }, 'GET');
+  const resp = await request({ url: `${API_HOST}${ASSET_PATH}?${qs}`, headers: { 'User-Agent': acc.user_agent || UA } }, 'GET');
   const r = (resp && resp.result) || null;
   if (!r) throw new Error(pickMsg(resp) || '资产接口无 result');
   return {
@@ -305,17 +362,17 @@ async function fetchAsset(acc) {
 
 async function memberSign(acc) {
   const ts = getGmt8Time();
-  const s = calculateSign(acc.memberId, ts);
+  const s = calculateSign(acc.member_id, ts);
   const body = JSON.stringify({
     source: 'wxapp',
-    memberId: acc.memberId,
+    memberId: acc.member_id,
     cliqueId: '-1',
     cliqueMemberId: '-1',
     useClique: 0,
-    enterpriseId: acc.enterpriseId,
+    enterpriseId: acc.enterprise_id,
     unionid: acc.unionid,
     openid: acc.openid,
-    wxOpenid: acc.wxOpenid,
+    wxOpenid: acc.wx_openid,
     sign: s.sign,
     random: s.random,
     appid: s.appid,
@@ -325,7 +382,7 @@ async function memberSign(acc) {
     launchOptions: LAUNCH_OPTIONS
   });
   if (DEBUG) console.log(`签到参数: timestamp=${ts} random=${s.random} sign=${s.sign}`);
-  return request({ url: `${API_HOST}${SIGN_PATH}`, headers: buildHeaders(acc.enterpriseId), body }, 'POST');
+  return request({ url: `${API_HOST}${SIGN_PATH}`, headers: buildHeaders(acc.enterprise_id, acc.user_agent), body }, 'POST');
 }
 
 // ================= 结果判定 =================
