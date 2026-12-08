@@ -75,12 +75,38 @@
             }
           ],
           "author": "@haoyu592",
-          "repo": "https://github.com/haoyu592/DSbox/blob/main/Scripts/erke.js",
+          "repo": "https://github.com/haoyu592/DSbox/main/Scripts/erke.js",
           "script": "https://raw.githubusercontent.com/haoyu592/DSbox/main/Scripts/erke.js",
           "icons": [
             "https://raw.githubusercontent.com/Former-Years/icon/master/erke.png",
             "https://raw.githubusercontent.com/Former-Years/icon/master/erke.png"
           ]
-        }
+        },
+        {
+          "id": "erke",
+          "name": "鸿星尔克",
+          "keys": [
+            "erke_data"
+          ],
+          "settings": [
+            {
+              "id": "erke_data",
+              "name": "鸿星尔克URL",
+              "val": "",
+              "type": "text",
+              "placeholder": "",
+              "autoGrow": true,
+              "rows": 2,
+              "desc": ""
+            }
+          ],
+          "author": "@haoyu592",
+          "repo": "https://raw.githubusercontent.com/haoyu592/DSbox/main/Scripts/erke_qx.js",
+          "script": "https://raw.githubusercontent.com/haoyu592/DSbox/main/Scripts/erke_qx.js",
+          "icons": [
+            "https://raw.githubusercontent.com/Former-Years/icon/master/erke.png",
+            "https://raw.githubusercontent.com/Former-Years/icon/master/erke.png"
+          ]
+        },
     ]
 }
