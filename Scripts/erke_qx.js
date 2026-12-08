@@ -215,11 +215,14 @@ function extractAccount(entry) {
 }
 
 function saveAccounts(list) {
-  $.setdata(list.map((a) => JSON.stringify(a)).join('@'), PREFS_KEY);
+  const val = list.map((a) => JSON.stringify(a)).join('@');
+  const ok = $.setdata(val, PREFS_KEY);
+  if (DEBUG) console.log(`[写入] prefs[${PREFS_KEY}] ${val.length} 字节 → ${ok === false ? '失败' : '成功'}\n${val.slice(0, 600)}`);
 }
 
 function loadAccounts() {
   const text = String($.getdata(PREFS_KEY) || '').trim();
+  if (DEBUG) console.log(`[读取] prefs[${PREFS_KEY}] ${text.length} 字节\n${text.slice(0, 600) || '(空)'}`);
   const list = [];
   let needCompact = false;
 
