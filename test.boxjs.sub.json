@@ -37,6 +37,26 @@
             ],
             "script": "https://raw.githubusercontent.com/haoyu592/DSbox/main/oil_script.js"
         },{
+            "author": "@haoyu592",
+            "keys": ["10010Cookie"],
+            "repo": "",
+            "id": "Cookie",
+            "settings": [{
+                    "id": "10010Cookie",
+                    "val": "",
+                    "name": "Cookie",
+                    "type": "json",
+                    "desc": ""
+                }
+            ],
+            "name": "联通Cookie",
+            "icons": [
+                "https://raw.githubusercontent.com/Orz-3/mini/master/Color/10010.png",
+                "https://raw.githubusercontent.com/Orz-3/mini/master/Color/10010.png"
+            ],
+            "script": "https://raw.githubusercontent.com/haoyu592/DSbox/main/oil_script.js"
+        },{
+          "author": "@haoyu592",
           "id": "erke",
           "name": "鸿星尔克",
           "keys": [
@@ -45,13 +65,13 @@
           "settings": [
             {
               "id": "erke_data",
-              "name": "鸿星尔克URL",
+              "name": "鸿星尔克数据",
               "val": "",
               "type": "text",
-              "placeholder": "",
+              "placeholder": "https://hope.demogic.com/gic-wx-app/get-member-asset.json",
               "autoGrow": true,
-              "rows": 2,
-              "desc": ""
+              "rows": 3,
+              "desc": "打开鸿星尔克小程序「会员签到」页会自动写入；多账号用 @ 分隔"
             }
           ],
           "author": "@haoyu592",
