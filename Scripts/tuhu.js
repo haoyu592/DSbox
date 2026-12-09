@@ -1,5 +1,5 @@
 /**
- * 脚本名称：途虎养车（修复blackBox by @Sliverkiss）
+ * 脚本名称：途虎养车（修复Sliverkiss）
  * 活动规则：每日签到可获取积分奖励
  * 脚本说明：添加重写进入途虎养车小程序积分页面即可获取 Token，支持多账号，兼容 NE / Node.js 环境。
  * 环境变量：TUHU_TOKEN、TUHU_BLACKBOX / CODESERVER_ADDRESS、CODESERVER_FUN、TUHU_BLACKBOX
@@ -83,7 +83,7 @@ async function main() {
 async function getToken() {
     // 构造请求
     const options = {
-        url: `https://cl-gateway.tuhu.cn/cl-user-auth-login/login/authSilentSign`,
+        url: `https://cl-gateway.tuhu.cn/cl-common-api/api/member/getSignInInfo`,
         headers: {
             'Content-Type': 'application/json',
             'channel': `wechat-miniprogram`

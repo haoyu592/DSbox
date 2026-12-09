@@ -455,7 +455,7 @@ async function main() {
   let msg = '';
   for (let i = 0; i < accounts.length; i++) {
     const lines = await runAccount(i + 1, accounts[i]);
-    // 日志留一份给排查，通知里另发一份（msg 不再重复打印）
+  
     console.log(`-------- 账号 ${i + 1} --------\n${lines.join('\n')}`);
     msg += `账号 ${i + 1}\n${lines.join('\n')}\n\n`;
   }
