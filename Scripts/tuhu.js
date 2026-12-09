@@ -1,92 +1,108 @@
 /**
- * 脚本名称：途虎养车（修复Sliverkiss）
+ * 脚本名称：途虎养车
  * 活动规则：每日签到可获取积分奖励
- * 脚本说明：添加重写进入途虎养车小程序积分页面即可获取 Token，支持多账号，兼容 NE / Node.js 环境。
- * 环境变量：TUHU_TOKEN、TUHU_BLACKBOX / CODESERVER_ADDRESS、CODESERVER_FUN、TUHU_BLACKBOX
- * 更新时间：2025-09-27
- * 脚本作者：@FoKit，修复blackBox参数 by @Sliverkiss
+ * 脚本说明：重写抓取 cl-gateway 域名的 Authorization 头即可获取 Token，支持多账号，兼容 NE / Node.js 环境。
+ * 环境变量：TUHU_TOKEN（必填，JSON 数组）、TUHU_BLACKBOX、TUHU_BLACKBOX_API、CODESERVER_ADDRESS、CODESERVER_FUN
+ * 更新时间：2026-12-09（修复 Token 抓取域名 / 修正登录接口 / 移除无用的 blackbox 依赖）
+ * 脚本作者：@FoKit，修复blackBox by @Sliverkiss，DSbox 修正 by @haoyu592
 
 # BoxJs订阅：https://raw.githubusercontent.com/FoKit/Scripts/main/boxjs/fokit.boxjs.json
 
 -------------- Quantumult X 配置 --------------
 [MITM]
-hostname = api.tuhu.cn
+hostname = cl-gateway.tuhu.cn, api.tuhu.cn
 
 [rewrite_local]
-https:\/\/api\.tuhu\.cn\/User\/GetInternalCenterInfo url script-request-header https://raw.githubusercontent.com/haoyu592/DSbox/main/Scripts/tuhu.js
+^https:\/\/cl-gateway\.tuhu\.cn\/ url script-request-header https://raw.githubusercontent.com/haoyu592/DSbox/main/Scripts/tuhu.js
 
 [task_local]
 17 7 * * * https://raw.githubusercontent.com/haoyu592/DSbox/main/Scripts/tuhu.js, tag=途虎养车, img-url=https://raw.githubusercontent.com/FoKit/Scripts/main/images/tuhu.png, enabled=true
 
+------------------ Surge 配置 -----------------
+[MITM]
+hostname = cl-gateway.tuhu.cn, api.tuhu.cn
+
+[Script]
+途虎养车# = type=http-request,pattern=^https:\/\/cl-gateway\.tuhu\.cn\/,requires-body=0,max-size=0,script-path=https://raw.githubusercontent.com/haoyu592/DSbox/main/Scripts/tuhu.js
+途虎养车 = type=cron,cronexp=17 7 * * *,timeout=120,script-path=https://raw.githubusercontent.com/haoyu592/DSbox/main/Scripts/tuhu.js,script-update-interval=0
+
 */
 
 const $ = new Env('途虎养车');
-$.is_debug = ($.isNode() ? process.env['IS_DEDUG'] : $.getdata('is_debug')) || 'false';  // 调试模式
-$.token = ($.isNode() ? process.env['TUHU_TOKEN'] : $.getdata('tuhu_token')) || '';  // Token
-$.blackbox = ($.isNode() ? process.env['TUHU_BLACKBOX'] : $.getdata('tuhu_blackbox')) || 'kMPSQ1710898198mf9JVT5oKB5';  // blackbox
-$.tokenArr = $.toObj($.token) || [];
+$.is_debug = ($.isNode() ? (process.env['IS_DEBUG'] || process.env['IS_DEDUG']) : $.getdata('is_debug')) || 'false';  // 调试模式
+$.token = ($.isNode() ? process.env['TUHU_TOKEN'] : $.getdata('tuhu_token')) || '';  // Token（JSON 数组字符串）
+$.blackbox = ($.isNode() ? process.env['TUHU_BLACKBOX'] : $.getdata('tuhu_blackbox')) || '';  // blackbox（实测非必需，留空即可）
+$.bbApi = ($.isNode() ? process.env['TUHU_BLACKBOX_API'] : $.getdata('tuhu_blackbox_api')) || '';  // 可选：第三方取码地址
+$.tokenArr = (() => {
+    const raw = $.toObj($.token);
+    if (Array.isArray(raw)) return raw.filter(Boolean);
+    return typeof $.token === 'string' && $.token.trim() ? [$.token.trim()] : [];  // 兼容直接填裸 token
+})();
 $.appid = 'wx27d20205249c56a3';  // 小程序 appId
 $.messages = [];
 
 
-// 主函数
-async function main() {
-    // 获取微信 Code
-    await getWxCode();
-    for (let i = 0; i < $.codeList.length; i++) {
-        // 初始化
-        $.token = '';
-        $.wx_code = $.codeList[i];
-
-        // 获取 Token
-        await getToken();
-        // 把新的 Token 添加到 $.tokenArr
-        $.token && $.tokenArr.push($.token);
-    }
-
-    if ($.tokenArr.length) {
-        $.log(`找到 ${$.tokenArr.length} 个 Token 变量 ✅`);
-        for (let i = 0; i < $.tokenArr.length; i++) {
-            $.log(`----- 账号 [${i + 1}] 开始执行 -----`);
-            // 初始化
-            $.mobile = '';
-            $.nickname = '';
-            $.is_login = true;
-            $.token = $.tokenArr[i].startsWith('Bearer ') ? $.tokenArr[i] : 'Bearer ' + $.tokenArr[i];  // 补充 Bearer
-
-            // 用户信息
-            await whoami();
-
-            if (!$.is_login) continue;  // 无效 token 跳出
-
-            // 每日签到
-            const taskMap = [
-                { "name": "软件", "type": "app" },
-                { "name": "微信", "type": "wxapp" }
-            ]
-            for (item of taskMap) {
-                //生成blackBox参数
-                await getBlackBox();
-                await checkin(item['type'], item['name']);
-            }
-
-            // 用户积分
-            await getIntegral();
-        }
-        $.log(`----- 所有账号执行完成 -----`);
-    } else {
-        throw new Error('未找到 Token 变量 ❌');
-    }
+// 统一提取错误信息（响应可能是 JSON 对象，也可能是一段 JSON 字符串）
+function errMsg(res) {
+    if (!res) return '请求无响应';
+    if (typeof res === 'string') return res;
+    return res.message || $.toStr(res);
 }
 
-// 获取 Token
+// 主函数
+async function main() {
+    // 可选：配置了 CodeServer 才走「取码换 Token」，否则直接用 TUHU_TOKEN
+    await getWxCode();
+    for (let i = 0; i < ($.codeList || []).length; i++) {
+        $.token = '';
+        $.wx_code = $.codeList[i];
+        await getToken();
+        if (!$.token) continue;
+        const tk = $.token.startsWith('Bearer ') ? $.token : 'Bearer ' + $.token;
+        $.tokenArr.includes(tk) || $.tokenArr.push(tk);
+    }
+
+    if (!$.tokenArr.length) throw new Error('未找到 Token 变量 ❌ 请在环境变量 TUHU_TOKEN 中填入 ["Bearer xxx"]');
+    $.log(`找到 ${$.tokenArr.length} 个 Token 变量 ✅`);
+
+    for (let i = 0; i < $.tokenArr.length; i++) {
+        $.log(`----- 账号 [${i + 1}] 开始执行 -----`);
+        // 初始化
+        $.mobile = '';
+        $.nickname = '';
+        $.is_login = true;
+        $.token = String($.tokenArr[i]).startsWith('Bearer ') ? $.tokenArr[i] : 'Bearer ' + $.tokenArr[i];  // 补充 Bearer
+
+        // 用户信息
+        await whoami();
+        if (!$.is_login) continue;  // 无效 token 跳出
+
+        // 每日签到（blackbox 实测非必需，仅在显式配置了取码地址时才请求）
+        if ($.bbApi) await getBlackBox();
+        const taskMap = [
+            { "name": "软件", "type": "app" },
+            { "name": "微信", "type": "wxapp" }
+        ];
+        for (const item of taskMap) {
+            await checkin(item['type'], item['name']);
+        }
+
+        // 用户积分 / 签到进度
+        await getIntegral();
+    }
+    $.log(`----- 所有账号执行完成 -----`);
+}
+
+// 获取 Token（微信 code 换会话，需 CodeServer 配合）
 async function getToken() {
     // 构造请求
     const options = {
-        url: `https://cl-gateway.tuhu.cn/cl-common-api/api/member/getSignInInfo`,
+        // 注意：登录接口是 cl-user-auth-login/login/authSilentSign，
+        // 不要用 cl-common-api/api/member/getSignInInfo —— 那是查询签到进度的，永远拿不到 userSession
+        url: `https://cl-gateway.tuhu.cn/cl-user-auth-login/login/authSilentSign`,
         headers: {
             'Content-Type': 'application/json',
-            'channel': `wechat-miniprogram`
+            'channel': `wechat-miniprogram`   // 该头必填，缺失网关直接返回 10009 channel不能为空
         },
         body: $.toStr({
             channel: "WXAPP",
@@ -97,11 +113,13 @@ async function getToken() {
     // 发起请求
     const result = await Request(options)
     if (result?.code == "10000") {
-        const { mobile, userSession, userId, userName, nickName } = result.data;
+        const { userSession } = result.data || {};
+        if (!userSession) return $.log(`❌ 登录成功但响应中没有 userSession: ${$.toStr(result).slice(0, 300)}`);
         $.token = userSession;
-        $.log(`✅ 成功获取 Token`);
+        $.log(`✅ 成功获取 Token: ${hideSensitiveData(userSession, 8, 4)}`);
     } else {
-        $.log(`❌ 获取 Token 失败: ${$.toStr(result)}`);
+        // 60007 = code 无效/已使用/过期（微信 code 一次性、5 分钟、且必须与 appid 匹配）
+        $.log(`❌ 获取 Token 失败: ${errMsg(result)}`);
     }
 }
 
@@ -124,21 +142,22 @@ async function whoami() {
     const result = await Request(options);
     if (result?.code == 10000 && result?.data) {
         const { nickName, mobile } = result.data;
-        msg += `\n当前用户: ${nickName}`;
-    } else if (/token无效/.test($.toStr(result))) {
-        $.is_login = false;
-        msg += `${$.toStr(result)} ❌`;
+        $.nickname = nickName || '';
+        $.mobile = mobile || '';
+        msg += `\n当前用户: ${$.nickname || '未知'}${$.mobile ? ` (${hideSensitiveData(String($.mobile), 3, 4)})` : ''}`;
     } else {
-        $.log($.toStr(result));
+        // 任何非 10000 都视为登录态不可用，避免拿坏 token 继续签到刷风控
+        $.is_login = false;
+        msg += `\n当前用户: 登录态无效 ❌ ${errMsg(result)}`;
     }
-    $.messages.push(msg), $.log(msg);
+    $.messages.push(msg.trim()), $.log(msg);
 }
 
 
 // 每日签到
 async function checkin(type, name) {
     let msg = '';
-    // 构造请求
+    // 构造请求（实测：authType 是鉴权开关，blackbox / version / channel=iOS 均不校验）
     let opt = {
         url: `https://cl-gateway.tuhu.cn/cl-common-api/api/dailyCheckIn/userCheckIn`,
         "_method": "post",
@@ -146,46 +165,52 @@ async function checkin(type, name) {
             'Authorization': $.token,
             'Content-Type': 'application/json',
             "authType": "oauth",
-            'blackbox': $.blackbox,
-            'Host': `cl-gateway.tuhu.cn`,
             'api_level': `2`,
-            'channel': `iOS`,
-            'version': `7.40.0`,
-            'needErrorCode': `true`,
+            'channel': `wechat-miniprogram`,
         },
         body: $.toStr({
             "channel": type
         })
     };
+    if ($.blackbox) opt.headers['blackbox'] = $.blackbox;
 
     var result = await Request(opt);
     if (result?.data?.rewardIntegral) {
         msg += `${name}任务: 签到成功, 积分 +${result?.data?.rewardIntegral}, 连续签到: ${result?.data?.continuousDays}/7天 ✅`;
+    } else if (result?.code == 10000) {
+        msg += `${name}任务: 已完成或无奖励 (${result?.message || '成功'})`;
     } else {
-        msg += `${name}任务: 签到失败, ${result?.message || $.toStr(result)}`;
+        msg += `${name}任务: 签到失败, ${errMsg(result)}`;
     }
 
     $.messages.push(msg), $.log(msg);
 }
 
-// 获取用户积分
+// 获取用户积分 / 签到进度（走网关 getSignInInfo，替代已失效的 api.tuhu.cn 老接口）
 async function getIntegral() {
     let msg = ''
     // 构造请求
     const options = {
-        url: `https://api.tuhu.cn/User/GetPersonalCenterQuantity`,
+        url: `https://cl-gateway.tuhu.cn/cl-common-api/api/member/getSignInInfo`,
+        "_method": "post",
         headers: {
             'Authorization': $.token,
-            'Content-Type': 'application/json'
-        }
+            'authType': 'oauth',
+            'Content-Type': 'application/json',
+            'channel': `wechat-miniprogram`,
+            'api_level': `2`,
+        },
+        body: $.toStr({ "channel": "WXAPP" })
     }
 
     // 发起请求
     const result = await Request(options);
-    if (result?.Code == 1) {
-        msg += `查询积分: ${result.IntegralNumber} 分, 可抵现: ${result.IntegralNumber / 100} 元`;
+    if (result?.code == 10000 && result?.data) {
+        const { userIntegral, userIntegralInYuan, continuousDays, totalContinuousDays, signInStatus } = result.data;
+        msg += `积分: ${userIntegral} 分（约可抵现 ${userIntegralInYuan || (userIntegral / 100).toFixed(2)} 元）`;
+        msg += `, 今日${signInStatus ? '已签' : '未签'}, 连续 ${continuousDays}/7 天, 累计 ${totalContinuousDays} 天`;
     } else {
-        msg += `❌ 积分查询失败`;
+        msg += `❌ 积分查询失败: ${errMsg(result)}`;
     }
     $.messages.push(msg), $.log(msg);
 }
@@ -206,34 +231,39 @@ if (typeof $request !== `undefined`) {
 }
 
 
-// 获取签到数据
+// 抓取 Token（重写命中 cl-gateway.tuhu.cn 的任意请求即可）
 function GetCookie() {
     try {
         debug($request.headers);
         const headers = ObjectKeys2LowerCase($request.headers);
-        $.newToken = headers['authorization'];
-        headers['blackbox'] && $.setdata(headers['blackbox'], 'tuhu_blackbox'), $.log(`blackbox: ${headers['blackbox']}`);  // 更新 blackbox
-        if (/User\/GetInternalCenterInfo/.test($request.url) && !new RegExp($.newToken).test($.token)) {
-            $.tokenArr.push($.newToken);
-            $.log(`开始新增用户数据 ${$.newToken}`);
-            $.setdata($.toStr($.tokenArr), 'tuhu_token');
-            $.msg($.name, ``, `Token 获取成功。🎉`);
-        } else {
-            $.log(`无需更新 Token: ${$.newToken}`);
+        $.newToken = String(headers['authorization'] || '').trim();
+        if (!$.newToken) return $.log(`⚠️ 该请求没有 authorization 头，跳过（${$request.url}）`);
+
+        if (headers['blackbox']) {
+            $.setdata(headers['blackbox'], 'tuhu_blackbox');
+            $.log(`blackbox: ${headers['blackbox']}`);
         }
+
+        // 去掉 Bearer 前缀后比较，避免 "Bearer x" 与 "x" 被当成两个账号
+        const bare = (t) => String(t).replace(/^Bearer\s+/i, '');
+        if ($.tokenArr.some(t => bare(t) === bare($.newToken))) {
+            return $.log(`无需更新 Token: ${hideSensitiveData(bare($.newToken), 8, 4)}`);
+        }
+
+        $.tokenArr.push($.newToken);
+        $.setdata($.toStr($.tokenArr), 'tuhu_token');
+        $.log(`✅ 已新增 Token: ${hideSensitiveData(bare($.newToken), 8, 4)}（当前共 ${$.tokenArr.length} 个）`);
+        $.msg($.name, ``, `Token 获取成功。🎉 当前共 ${$.tokenArr.length} 个账号`);
     } catch (e) {
         $.log("❌ 签到数据获取失败"), $.log(e);
     }
 }
 
+// 可选：从第三方服务取 blackBox（默认关闭，实测签到接口不校验该头）
 async function getBlackBox() {
     try {
-        const options = {
-            url: `https://tuhu.xn--ug8h.eu.org/blackbox`,
-        }
-        // 发起请求
-        const result = await Request(options);
-        $.blackbox = result?.blackBox;
+        const result = await Request({ url: $.bbApi });
+        if (result?.blackBox) $.blackbox = result.blackBox;
     } catch (e) {
         $.log("❌ blackBox获取失败"), $.log(e);
     }
@@ -248,6 +278,7 @@ async function getWxCode() {
         $.codeFuc = ($.isNode() ? process.env["CODESERVER_FUN"] : $.getdata("@codeServer.fun")) || '';
         if (!$.codeServer) return $.log(`⚠️ 未配置微信 Code Server。`);
 
+        // ⚠️ CODESERVER_FUN 是直接 eval 的任意代码，只填自己写的；不确定就留空走 HTTP 取码
         $.codeList = ($.codeFuc
             ? (eval($.codeFuc), await WxCode($.appid))
             : (await Request(`${$.codeServer}/?wxappid=${$.appid}`))?.split("|"))
@@ -308,22 +339,27 @@ async function Request(options) {
         const _method = options?._method || ('body' in options ? 'post' : 'get');
         const _respType = options?._respType || 'body';
         const _timeout = options?._timeout || 15e3;
-        const _http = [
-            new Promise((_, reject) => setTimeout(() => reject(`❌ 请求超时： ${options['url']}`), _timeout)),
-            new Promise((resolve, reject) => {
-                debug(options, '[Request]');
-                $[_method.toLowerCase()](options, (error, response, data) => {
-                    debug(response, '[response]');
-                    error && $.log($.toStr(error));
-                    if (_respType !== 'all') {
-                        resolve($.toObj(response?.[_respType], response?.[_respType]));
-                    } else {
-                        resolve(response);
-                    }
-                })
+        let timer = null;
+        const timeoutTask = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(`❌ 请求超时： ${options['url']}`), _timeout);
+        });
+        const requestTask = new Promise((resolve, reject) => {
+            debug(options, '[Request]');
+            $[_method.toLowerCase()](options, (error, response, data) => {
+                debug(response, '[response]');
+                error && $.log($.toStr(error));
+                if (_respType !== 'all') {
+                    resolve($.toObj(response?.[_respType], response?.[_respType]));
+                } else {
+                    resolve(response);
+                }
             })
-        ];
-        return await Promise.race(_http);
+        });
+        try {
+            return await Promise.race([timeoutTask, requestTask]);
+        } finally {
+            clearTimeout(timer);  // 避免定时器泄漏，Node 下不留悬挂的 setTimeout
+        }
     } catch (err) {
         $.logErr(err);
     }
