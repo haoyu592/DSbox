@@ -394,52 +394,56 @@ function judgeSign(resp) {
 // ================= 主流程 =================
 async function runAccount(no, acc) {
   const lines = [];
+
+  let before;
   try {
-    let before;
-    try {
-      before = await fetchAsset(acc);
-    } catch (e) {
-      lines.push(`❌ 资产查询失败: ${e.message}`);
-      return lines;
-    }
-    lines.push(`🎉 当前积分: ${before.points}`);
-    lines.push(`📅 今日状态: ${before.signed ? '已签到' : '未签到'}｜连签 ${before.streak} 天`);
-
-    if (before.signed) {
-      lines.push('✅ 今日已签到，无需重复');
-      return lines;
-    }
-
-    const resp = await memberSign(acc);
-    const r = judgeSign(resp);
-    if (DEBUG) console.log(`签到返回: ${JSON.stringify(resp)}`);
-
-    if (r.status === 'ok') {
-      lines.push(`🎉 签到成功${r.msg ? ': ' + r.msg : ''}`);
-    } else if (r.status === 'signed') {
-      lines.push(`✅ 今日已签到（${r.msg || '服务端已记录'}）`);
-    } else if (r.status === 'signInvalid') {
-      lines.push(`❌ 签到失败: ${r.msg}`);
-      lines.push('⚠️ 签名校验未通过，密钥或算法可能已变更，需要重新取密钥');
-    } else {
-      lines.push(`❌ 签到失败: ${r.msg || '未知返回'} (code=${r.code || '无'})`);
-    }
-
-    try {
-      const after = await fetchAsset(acc);
-      lines.push(`🎉 最新积分: ${after.points}${after.points - before.points > 0 ? ` (+${after.points - before.points})` : ''}`);
-      lines.push(`📅 今日状态: ${after.signed ? '已签到' : '未签到'}｜连签 ${after.streak} 天`);
-    } catch (e) {
-      lines.push(`⚠️ 状态刷新失败: ${e.message}`);
-    }
+    before = await fetchAsset(acc);
   } catch (e) {
-    lines.push(`❌ 执行异常: ${e && e.message ? e.message : e}`);
+    return [`❌ 资产查询失败: ${e.message}`];
   }
+
+  // 已签到：只报最终状态，不再打签到接口
+  if (before.signed) {
+    return [
+      '✅ 今日已签到，无需重复',
+      `🎉 当前积分: ${before.points}`,
+      `📅 连签 ${before.streak} 天`
+    ];
+  }
+
+  // 未签到 → 本地算签并提交
+  let r;
+  try {
+    const resp = await memberSign(acc);
+    if (DEBUG) console.log(`签到返回: ${JSON.stringify(resp)}`);
+    r = judgeSign(resp);
+  } catch (e) {
+    r = { status: 'fail', msg: e.message };
+  }
+
+  if (r.status === 'ok') lines.push('🎉 签到成功');
+  else if (r.status === 'signed') lines.push('✅ 今日已签到（服务端已记录）');
+  else if (r.status === 'signInvalid') {
+    lines.push(`❌ 签到失败: ${r.msg}`);
+    lines.push('⚠️ 签名校验未通过，密钥或算法可能已变更');
+  } else {
+    lines.push(`❌ 签到失败: ${r.msg || '未知返回'}${r.code ? ` (code=${r.code})` : ''}`);
+  }
+
+  // 只输出一份最终状态
+  let after = null;
+  try { after = await fetchAsset(acc); } catch (e) { /* 刷新失败沿用旧值 */ }
+  const st = after || before;
+  const delta = after ? after.points - before.points : 0;
+  if (r.status === 'ok' && delta > 0) lines[0] = `🎉 签到成功: 积分 +${delta}`;
+
+  lines.push(`🎉 当前积分: ${st.points}`);
+  lines.push(`📅 ${st.signed ? '已签到' : '未签到'}｜连签 ${st.streak} 天`);
   return lines;
 }
 
 async function main() {
-  console.log(`======== ${$.name} 开始 ========`);
+  if (DEBUG) console.log(`======== ${$.name} 开始 ========`);
   const accounts = loadAccounts();
   if (!accounts.length) {
     $.msg($.name, '尚无账号参数', '请先打开鸿星尔克小程序（进签到页或积分页）抓取一次');
@@ -450,12 +454,12 @@ async function main() {
   let msg = '';
   for (let i = 0; i < accounts.length; i++) {
     const lines = await runAccount(i + 1, accounts[i]);
-    console.log(`-------- 账号 ${i + 1} --------\n${lines.join('\n')}`);
+    if (DEBUG) console.log(`-------- 账号 ${i + 1} --------\n${lines.join('\n')}`);
     msg += `账号 ${i + 1}\n${lines.join('\n')}\n\n`;
   }
 
   $.msg($.name, '', msg.trim());
-  console.log(`======== ${$.name} 结束 ========`);
+  if (DEBUG) console.log(`======== ${$.name} 结束 ========`);
   $.done();
 }
 
@@ -528,8 +532,9 @@ function Env(name) {
   }
   function msg(title, subtitle, body) {
     const args = [String(title || ''), String(subtitle || ''), String(body || '')];
-    if (isQuanX) $notify(...args);
-    else if (isSurgeLoon) $notification.post(...args);
+    // 客户端走原生通知，不再重复打控制台日志
+    if (isQuanX) return $notify(...args);
+    if (isSurgeLoon) return $notification.post(...args);
     console.log('\n==============📣系统通知📣==============\n' + args.filter(Boolean).join('\n'));
   }
   function done() {
