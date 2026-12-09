@@ -443,9 +443,10 @@ async function runAccount(no, acc) {
 }
 
 async function main() {
-  if (DEBUG) console.log(`======== ${$.name} 开始 ========`);
+  console.log(`======== ${$.name} 开始 ========`);
   const accounts = loadAccounts();
   if (!accounts.length) {
+    console.log('尚无账号参数，请先打开小程序抓取一次');
     $.msg($.name, '尚无账号参数', '请先打开鸿星尔克小程序（进签到页或积分页）抓取一次');
     $.done();
     return;
@@ -454,12 +455,13 @@ async function main() {
   let msg = '';
   for (let i = 0; i < accounts.length; i++) {
     const lines = await runAccount(i + 1, accounts[i]);
-    if (DEBUG) console.log(`-------- 账号 ${i + 1} --------\n${lines.join('\n')}`);
+    // 日志留一份给排查，通知里另发一份（msg 不再重复打印）
+    console.log(`-------- 账号 ${i + 1} --------\n${lines.join('\n')}`);
     msg += `账号 ${i + 1}\n${lines.join('\n')}\n\n`;
   }
 
   $.msg($.name, '', msg.trim());
-  if (DEBUG) console.log(`======== ${$.name} 结束 ========`);
+  console.log(`======== ${$.name} 结束 ========`);
   $.done();
 }
 
@@ -535,7 +537,7 @@ function Env(name) {
     // 客户端走原生通知，不再重复打控制台日志
     if (isQuanX) return $notify(...args);
     if (isSurgeLoon) return $notification.post(...args);
-    console.log('\n==============📣系统通知📣==============\n' + args.filter(Boolean).join('\n'));
+    console.log(`[通知] ${args.filter(Boolean).join(' | ').replace(/\n/g, ' / ')}`);
   }
   function done() {
     if (isQuanX || isSurgeLoon) $done();
