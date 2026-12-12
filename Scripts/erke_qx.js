@@ -1,6 +1,6 @@
 /*
 脚本名称：鸿星尔克签到
-平台：Quantumult X / Surge / Loon / Node.js
+平台：Quantumult X
 签到方式：本地 MD5 算签，不过期、不用重放
 更新时间：2026-12-08
 
