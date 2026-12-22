@@ -5,9 +5,9 @@
  * 支持：Quantumult X / Surge / Loon / Shadowrocket / Stash
  *
  * 各客户端规则写法（只匹配 isUserFollow 精确接口，避免其它请求刷日志）：
- *   Quantumult X : ^https:\/\/api\.m\.jd\.com\/api\?functionId=isUserFollow(&|$) url script-request-header <本文件>
- *   Surge / SR   : type=http-request, pattern=^https:\/\/api\.m\.jd\.com\/api\?functionId=isUserFollow(&|$), requires-body=0
- *   Loon         : http-request ^https:\/\/api\.m\.jd\.com\/api\?functionId=isUserFollow(&|$) script-path=<本文件>, requires-body=0
+ *   Quantumult X : ^https:\/\/api\.m\.jd\.com\/api\?functionId=isUserFollow url script-request-header <本文件>
+ *   Surge / SR   : type=http-request, pattern=^https:\/\/api\.m\.jd\.com\/api\?functionId=isUserFollow, requires-body=0
+ *   Loon         : http-request ^https:\/\/api\.m\.jd\.com\/api\?functionId=isUserFollow script-path=<本文件>, requires-body=0
  *
  * 行为：命中登录态时
  *   1) 日志输出一行：pt_key=…;pt_pin=…;
