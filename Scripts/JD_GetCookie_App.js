@@ -11,7 +11,7 @@
  *
  * 行为：命中登录态时
  *   1) 日志输出一行：pt_key=…;pt_pin=…;
- *   2) 弹系统通知「已获取到 Cookie」（同账号 30 分钟内只弹一次，避免刷屏）
+ *   2) 弹系统通知「已获取到 Cookie」（每次命中都弹，不做频率限制）
  *   3) 将 cookie 写入持久化键 JD_COOKIE_RECENT，供签到类脚本直接取用
  * 其余情况静默放行，不刷任何日志。
  *
@@ -132,25 +132,9 @@ function getQueryParam(url, name) {
   return m ? m[1] : '';
 }
 
-/* ---------------------------------------------------------------- 通知节流 */
+/* ---------------------------------------------------------------- 持久化键 */
 
-const THROTTLE_MS = 30 * 60 * 1000; // 同一账号 30 分钟内不重复弹窗
-const STORE_LAST_NOTIFY = 'JD_COOKIE_LAST_NOTIFY';
 const STORE_RECENT_COOKIE = 'JD_COOKIE_RECENT';
-
-// 返回 true 表示本次允许弹窗（并把时间戳落盘）
-function shouldNotify(ptPin) {
-  const now = Date.now();
-  const raw = storeGet(STORE_LAST_NOTIFY);
-  if (raw) {
-    const parts = raw.split('|');
-    const lastPin = parts[0] || '';
-    const lastTs = parseInt(parts[1], 10) || 0;
-    if (lastPin === ptPin && now - lastTs < THROTTLE_MS) return false;
-  }
-  storeSet(STORE_LAST_NOTIFY, ptPin + '|' + now);
-  return true;
-}
 
 /* ---------------------------------------------------------------- 主流程 */
 
@@ -176,17 +160,15 @@ function shouldNotify(ptPin) {
     // 唯一的一行日志（Shadowrocket / Surge 在「日志」页可见）
     console.log(shortCookie);
 
-    // 系统弹窗提醒（pt_pin 一般是 URL 编码，解码失败就用原串，别让通知整条丢掉）
-    if (shouldNotify(ptPin)) {
-      let pinShow = ptPin;
-      try {
-        pinShow = decodeURIComponent(ptPin);
-      } catch (e) {
-        /* 保持原串 */
-      }
-      const ok = notify('🫘 京东 Cookie 已获取', pinShow, shortCookie);
-      if (!ok) console.log('[JD_GetCookie] 当前环境无通知能力，仅输出日志');
+    // 系统弹窗提醒（每次命中都弹，不做节流；pt_pin 一般是 URL 编码，解码失败用原串）
+    let pinShow = ptPin;
+    try {
+      pinShow = decodeURIComponent(ptPin);
+    } catch (e) {
+      /* 保持原串 */
     }
+    const ok = notify('🫘 京东 Cookie 已获取', pinShow, shortCookie);
+    if (!ok) console.log('[JD_GetCookie] 当前环境无通知能力，仅输出日志');
   } catch (e) {
     /* 静默 */
   } finally {
