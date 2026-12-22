@@ -4,10 +4,10 @@
  * ============================================================================
  * 支持：Quantumult X / Surge / Loon / Shadowrocket / Stash
  *
- * 各客户端规则写法：
- *   Quantumult X : ^https:\/\/api\.m\.jd\.com\/ url script-request-header <本文件>
- *   Surge / SR   : type=http-request, pattern=^https:\/\/api\.m\.jd\.com\/, requires-body=0
- *   Loon         : http-request ^https:\/\/api\.m\.jd\.com\/ script-path=<本文件>, requires-body=0
+ * 各客户端规则写法（只匹配 isUserFollow 精确接口，避免其它请求刷日志）：
+ *   Quantumult X : ^https:\/\/api\.m\.jd\.com\/api\?functionId=isUserFollow(&|$) url script-request-header <本文件>
+ *   Surge / SR   : type=http-request, pattern=^https:\/\/api\.m\.jd\.com\/api\?functionId=isUserFollow(&|$), requires-body=0
+ *   Loon         : http-request ^https:\/\/api\.m\.jd\.com\/api\?functionId=isUserFollow(&|$) script-path=<本文件>, requires-body=0
  *
  * 行为：命中登录态时
  *   1) 日志输出一行：pt_key=…;pt_pin=…;
@@ -18,7 +18,7 @@
  * 兼容性说明（相比 v1 的改动）：
  *   - $notify 仅在 QX 存在，SR/Surge/Loon 走 $notification.post，故做能力探测
  *   - 持久化：QX 用 $prefs，其余用 $persistentStore，同样做能力探测
- *   - 匹配范围由单一 functionId 放宽到 api.m.jd.com 全域（原 weGameHome 接口已失效）
+ *   - 入口收窄到 isUserFollow 单一接口；脚本内再做一次 functionId 校验做双保险
  * ============================================================================
  */
 
@@ -126,6 +126,12 @@ function pick(cookieStr, name) {
   return m ? String(m[1]).trim() : '';
 }
 
+// 取 URL 查询参数（不用 URLSearchParams：部分客户端 JS 运行时没有）
+function getQueryParam(url, name) {
+  const m = String(url || '').match(new RegExp('[?&]' + name + '=([^&#]*)'));
+  return m ? m[1] : '';
+}
+
 /* ---------------------------------------------------------------- 通知节流 */
 
 const THROTTLE_MS = 30 * 60 * 1000; // 同一账号 30 分钟内不重复弹窗
@@ -151,6 +157,10 @@ function shouldNotify(ptPin) {
 (function main() {
   try {
     const req = (typeof $request !== 'undefined' && $request) || {};
+
+    // 双保险：即使规则没更新（仍是 api.m.jd.com 全域），也只处理 isUserFollow 这一条
+    if (getQueryParam(req.url, 'functionId') !== 'isUserFollow') return finish();
+
     const cookie = getHeader(req.headers || {}, 'Cookie');
     if (!cookie) return finish();
 
